@@ -315,7 +315,17 @@ try {
         '.css'  { 'text/css; charset=utf-8' }
         default { 'application/octet-stream' }
       }
-      Send-Response $stream 200 'OK' $type ([IO.File]::ReadAllBytes($full))
+      # Not ReadAllBytes: it opens with FileShare.Read, which makes Windows refuse the game's own
+      # write to that file for as long as the read is open, and the game logs the refusal as an
+      # error. Sharing ReadWrite+Delete leaves the game free to write; a read that lands mid-write
+      # gets a partial file, which the page already survives and replaces on its next poll.
+      $fs = [IO.File]::Open($full, 'Open', 'Read', 'ReadWrite, Delete')
+      try {
+        $ms = New-Object IO.MemoryStream
+        $fs.CopyTo($ms)
+        $bytes = $ms.ToArray()
+      } finally { $fs.Dispose() }
+      Send-Response $stream 200 'OK' $type $bytes
     } catch {
     } finally {
       $client.Close()
