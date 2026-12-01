@@ -73,6 +73,10 @@ finds it. Read what it printed.
 **"Can't find the data folder."** Load a save once with the mod enabled, then run it again. The
 folder doesn't exist until the game has written to it.
 
+**The page stopped updating after a Project Zomboid update.** Close the script's window and run
+it again. Build 42.23 moved the folder the game writes your live status into, and the script
+finds the new one by itself, so the URL you already pasted still works.
+
 **Linux, playing through Proton?** Then the URL the game hands you is full of Windows drive
 letters (`C:`, `S:`) and no browser of yours can open it - from inside Wine the game has no way
 to know what those stand for. The `.sh` script works it out for you. Paste the URL exactly as the

@@ -117,7 +117,7 @@ find_wine_prefix() {
   return 1
 }
 
-# "C:/users/steamuser/Zomboid/Lua/PZ_Pulse" -> the real directory it stands for.
+# "C:/users/steamuser/Zomboid/mod_storage/pz_pulse" -> the real directory it stands for.
 wine_to_host() {
   local win=$1 letter rest dosdev target
   letter=$(printf '%s' "${win:0:1}" | tr '[:upper:]' '[:lower:]')
@@ -166,6 +166,9 @@ The folders in here are LINKS, not copies:
 Because they are links and not copies, they always point at the current
 version. A mod update can never leave a stale copy behind in here.
 
+A game update can move the data folder, though (Build 42.23 did). If the page
+stops updating after one, run the script again: it finds the new folder itself.
+
 index.html is a small menu page listing the mods, rewritten on every run.
 
 Is it safe to delete this folder?  Yes. `rm -r` on it removes only the links.
@@ -193,6 +196,32 @@ link_dir() {
   ln -s -- "$target" "$link"
 }
 
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+
+# Build 42.23 moved the game's live files from Zomboid/Lua/<Mod> to
+# Zomboid/mod_storage/<mod>. A URL names the folder of the game version it was
+# copied on, and the old folder's files are never deleted, so share whichever
+# of the two holds the newer heartbeat.txt. That works with a URL from either
+# version, and with a rollback. (`-nt` is also true when only the first file
+# exists.)
+live_data() {
+  local data=$1 name=$2 parent zomboid other
+  parent=$(dirname -- "$data"); zomboid=$(dirname -- "$parent")
+  if [ "$(lower "$(basename -- "$data")")" != "$(lower "$name")" ]; then
+    printf '%s' "$data"; return
+  fi
+  case $(lower "$(basename -- "$parent")") in
+    lua)         other="$zomboid/mod_storage/$(lower "$name")" ;;
+    mod_storage) other="$zomboid/Lua/$name" ;;
+    *)           printf '%s' "$data"; return ;;
+  esac
+  if [ "$other/heartbeat.txt" -nt "$data/heartbeat.txt" ]; then
+    printf '%s' "$other"
+  else
+    printf '%s' "$data"
+  fi
+}
+
 # The dashboard URL carries both paths: the page before ?d=, the data after it.
 linked=0
 menu_html=''
@@ -209,8 +238,9 @@ for u in ${url_list[@]+"${url_list[@]}"}; do
     bad "That URL uses Windows drive letters, so the game is running under Proton,"
     bad "and the Wine prefix isn't where this script looked for it."
     bad "  $u"
-    bad "Find the folder named PZ_Pulse (or PZ_Map) that contains heartbeat.txt,"
-    bad "and the index.html beside it under 42/media/web, then link them by hand:"
+    bad "Find the folder that holds heartbeat.txt - Zomboid/mod_storage/pz_pulse (or"
+    bad "pz_map), or Zomboid/Lua/PZ_Pulse (or PZ_Map) before Build 42.23 - and the"
+    bad "mod's 42/media/web folder with index.html in it, then link them by hand:"
     bad "  ln -s <that page folder> $root/PZ_Pulse-web"
     bad "  ln -s <that data folder> $root/PZ_Pulse-data"
     continue
@@ -220,6 +250,11 @@ for u in ${url_list[@]+"${url_list[@]}"}; do
   # web -> media -> 42 -> <ModName>. Three levels up; two silently gives "42".
   name=$(basename "$(dirname "$(dirname "$(dirname "$web")")")")
 
+  live=$(live_data "$data" "$name")
+  if [ "$live" != "$data" ]; then
+    say "$name - the game is writing to $live now, not to the folder in your URL. Using that one."
+    data=$live
+  fi
   if [ ! -d "$data" ]; then
     bad "Can't find the data folder: $data"
     bad "  Load a save once with the mod enabled, then run this again."
@@ -296,6 +331,7 @@ say ""
 note "  Open this on your device:  http://$lan_ip:$port/"
 say  "  Serving files from:        $root"
 say  "  Press Ctrl+C to stop."
+say  "  If the page stops updating after a game update, run this again."
 say  ""
 
 # --- Will a firewall actually let the other device in? ----------------------

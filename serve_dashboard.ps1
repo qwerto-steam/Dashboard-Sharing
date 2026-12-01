@@ -74,6 +74,9 @@ The folders in here are SHORTCUTS, not copies:
 Because they are shortcuts and not copies, they always point at the current
 version. A mod update can never leave a stale copy behind in here.
 
+A game update can move the data folder, though (Build 42.23 did). If the page
+stops updating after one, run the script again: it finds the new folder itself.
+
 Is it safe to delete this folder?  Yes. Deleting it removes only the shortcuts.
 Your mods, your saves and your game data are not touched.
 
@@ -99,6 +102,26 @@ function New-SafeJunction([string]$link, [string]$target) {
   New-Item -ItemType Junction -Path $link -Target $target | Out-Null
 }
 
+# Build 42.23 moved the game's live files from Zomboid\Lua\<Mod> to
+# Zomboid\mod_storage\<mod>. A URL names the folder of the game version it was
+# copied on, and the old folder's files are never deleted, so share whichever
+# of the two holds the newer heartbeat.txt. That works with a URL from either
+# version, and with a rollback.
+function Get-LiveDataFolder([string]$data, [string]$name) {
+  if ((Split-Path $data -Leaf) -ne $name) { return $data }
+  $parent = Split-Path $data -Parent
+  $zomboid = Split-Path $parent -Parent
+  $other = switch (Split-Path $parent -Leaf) {
+    'Lua'         { Join-Path (Join-Path $zomboid 'mod_storage') $name.ToLower() }
+    'mod_storage' { Join-Path (Join-Path $zomboid 'Lua') $name }
+    default       { return $data }
+  }
+  $mine  = Get-Item -LiteralPath (Join-Path $data 'heartbeat.txt') -ErrorAction SilentlyContinue
+  $their = Get-Item -LiteralPath (Join-Path $other 'heartbeat.txt') -ErrorAction SilentlyContinue
+  if ($their -and (-not $mine -or $their.LastWriteTimeUtc -gt $mine.LastWriteTimeUtc)) { return $other }
+  $data
+}
+
 # The dashboard URL carries both paths: the page before ?d=, the data after it.
 $mods = @()
 foreach ($u in $urls) {
@@ -116,6 +139,11 @@ foreach ($u in $urls) {
 
   if (-not (Test-Path -LiteralPath $web)) {
     Write-Host "Can't find the mod folder: $web" -ForegroundColor Red; continue
+  }
+  $live = Get-LiveDataFolder $data $name
+  if ($live -ne $data) {
+    Write-Host "$name - the game is writing to $live now, not to the folder in your URL. Using that one."
+    $data = $live
   }
   if (-not (Test-Path -LiteralPath $data)) {
     Write-Host "Can't find the data folder: $data" -ForegroundColor Red
@@ -166,6 +194,7 @@ Write-Host ""
 Write-Host "  Open this on your device:  http://${ip}:$port/" -ForegroundColor Cyan
 Write-Host "  Serving files from:        $root"
 Write-Host "  Close this window to stop."
+Write-Host "  If the page stops updating after a game update, run this again."
 Write-Host ""
 
 # --- Will Windows Firewall actually let the other device in? ----------------
